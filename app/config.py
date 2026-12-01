@@ -24,6 +24,11 @@ MAX_IMAGE_EDGE = int(os.environ.get("MATTING_MAX_IMAGE_EDGE", "4096"))
 # 真实推理分辨率：官方 handler 口径（固定正方形，最长边 <= 1024）
 INFER_SIZE = int(os.environ.get("MATTING_INFER_SIZE", "1024"))
 
+# 高分辨率自动分块：最长边超过阈值才启用；<=0 关闭（whole 基线）。
+TILING_THRESHOLD = int(os.environ.get("MATTING_TILING_THRESHOLD", "2048"))
+TILE_SIZE = int(os.environ.get("MATTING_TILE_SIZE", str(INFER_SIZE)))
+TILE_OVERLAP = int(os.environ.get("MATTING_TILE_OVERLAP", "128"))
+
 # 批量与重试
 MAX_RETRY_ATTEMPTS = int(os.environ.get("MATTING_MAX_RETRY", "2"))
 JOB_TIMEOUT_SECONDS = float(os.environ.get("MATTING_JOB_TIMEOUT", "120"))

@@ -60,7 +60,7 @@ def test_restore_alpha_resizes_in_float_without_quantization():
 def test_predict_large_image_scales_long_edge_and_restores(monkeypatch, tmp_path):
     adapter, fake = _patched_adapter(monkeypatch, tmp_path)
     src = Image.new("RGB", (3200, 2000), (12, 60, 120))
-    alpha = adapter.predict(src)
+    alpha = adapter.predict(src, tiled=False)
 
     assert fake.calls == ["eval", "half", "to:cuda"]
     assert fake.seen_tensor.shape == (1, 3, 640, 1024), "推理输入应为 长边=1024、纵横比保持"
@@ -78,7 +78,7 @@ def test_predict_large_image_scales_long_edge_and_restores(monkeypatch, tmp_path
 
 def test_predict_portrait_large_image(monkeypatch, tmp_path):
     adapter, fake = _patched_adapter(monkeypatch, tmp_path)
-    alpha = adapter.predict(Image.new("RGB", (2000, 3200)))
+    alpha = adapter.predict(Image.new("RGB", (2000, 3200)), tiled=False)
     assert fake.seen_tensor.shape == (1, 3, 1024, 640)
     assert alpha.shape == (3200, 2000)
 
@@ -126,7 +126,7 @@ def test_single_flow_large_image_end_to_end(tmp_path, monkeypatch):
 
 def test_large_alpha_downscaled_cpu_path_is_float32(monkeypatch, tmp_path):
     adapter, fake = _patched_adapter(monkeypatch, tmp_path, cuda=False)
-    alpha = adapter.predict(Image.new("RGB", (2600, 1300)))
+    alpha = adapter.predict(Image.new("RGB", (2600, 1300)), tiled=False)
     assert fake.calls == ["eval", "to:cpu"]
     assert fake.seen_tensor.shape == (1, 3, 512, 1024)
     assert alpha.shape == (1300, 2600) and alpha.dtype == np.float32

@@ -1,6 +1,6 @@
 # Matting-Flash
 
-本地通用图片抠图与透明背景导出工作台。源码可运行、测试完整；真实 BiRefNet 推理已在本机 RTX 5070 Ti Laptop 12GB 跑通，状态 `MODEL_TESTED`（高分辨率/批量边界仍未实测）。
+本地通用图片抠图与透明背景导出工作台。源码可运行、测试完整；真实 BiRefNet 推理已在本机 RTX 5070 Ti Laptop 12GB 跑通，状态 `MODEL_TESTED`（2026-11-24 基线；2026-11-27 已补 >2K、批量 2 张、FP16 上卡顺序三组边界，见下文 S4）。**2026-11-29 复测因 GPU 被其他进程占用、在模型加载前失败，最新一轮真实质量/批量/显存回归尚未完成**——历史证据与最新复测口径分开看。
 
 ## 定位与边界
 
@@ -12,7 +12,7 @@
 
 ## 当前验证状态（诚实口径）
 
-- ✅ 56 个自动化测试通过（后处理数值边界、透明导出、批量状态、API 未就绪语义、>2K 大图契约、FP16 上卡顺序、推理期间状态端点响应）。
+- ✅ 测试集现有 **101 个 `test_` 函数**（`tests/` 静态计数，10 处 `parametrize` 会展开更多；2026-11-29 核对），覆盖后处理数值边界、透明导出、批量状态、API 未就绪语义、>2K 大图契约、FP16 上卡顺序、推理期间状态端点响应。
 - ✅ 开发模式冒烟：服务仅监听 `127.0.0.1`，UI 明确显示 `NOT_READY`，提交返回 409 `MODEL_NOT_READY`，**不用假图冒充结果**。
 - ✅ 真实 BiRefNet 推理已测（2026-11-24）：官方 `ZhengPeng7/BiRefNet` 通用权重（444,473,596 字节，SHA256 `9ab37426…a154`），FP16、batch=1、输入 1024×1024（官方 handler 口径），加载 3.8s / 前向 5.2s / 峰值显存 1.58GB；`/api/status` 为 `READY`，`/api/matting/single` 返回与输入同尺寸的透明 PNG（alpha 非空）。证据见 `results/real-20261124-214136/`。
 - ✅ 真实浏览器闭环已测（2026-11-25）：系统 Edge + Playwright 经页面控件上传 → `POST /api/matting/single` 200 → 三联预览 → 页面下载透明 PNG（512×600，alpha 0–255）；产物与 CLI 真实推理逐字节一致（SHA256 `64d3e680…b3d00`）。证据见 `results/browser-real-20261125-193219/`。**注**：该证据基于 `3473a0a` 旧实现；R5-A 改动推理输入尺寸、alpha 浮点还原与 FP16 上卡顺序后未重跑真实推理，最终口径以真实回归（R5-B）为准。
@@ -46,7 +46,7 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 
 ## CLI（人 / AI agent 可直接调用）
 
-无需 Web 页面即可抠图、查任务与下载结果；契约见 `docs/ADR-CLI.md`。
+无需 Web 页面即可抠图、查任务与下载结果；契约见 `docs/ADR-CLI.md`。职责树、质量档位、隔离测试与真实分块基准见 `docs/QUALITY.md`。
 
 ```powershell
 # 源码环境
@@ -86,6 +86,6 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 
 ## 已知限制
 
-- 真实推理已覆盖 512×600、1024×768 批量与 2219×2600 大图（FP16、推理长边 1024 + 32 对齐、alpha 浮点还原原尺寸）；发丝级细节受 1024 推理尺寸限制，高对比边缘可能残留极细彩色边。详见 `docs/MODELS.md`。
+- 标准档现在对最长边 >2048 的图像自动做原图重叠分块（每块长边 <=1024、float32 加权融合），<=2048 仍走整图 1024；tile 上下文/接缝与真实显存、质量回归尚未验证，2026-11-29 真实基准在模型加载前因 GPU 占用失败。`MATTING_TILING_THRESHOLD=0` 可回到 whole 基线；历史 S4 证据未被本次改动覆盖，详见 `docs/QUALITY.md` 与 `docs/MODELS.md`。
 - 批量并发为串行执行；单任务超时保护依赖客户端，服务端不设硬超时。重试会新建一条任务记录（原失败记录保留对照）。
 - 单图推理放在线程池执行，避免阻塞事件循环；进度为客户端计时 + 不确定进度条，服务端不回报百分比。

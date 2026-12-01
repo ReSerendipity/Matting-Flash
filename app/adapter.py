@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from . import config
+from .tiling import blend_weights, iter_tile_boxes
 
 # 推理输入边长对齐：BiRefNet 编码器 32 倍下采样，非 32 倍数容易在侧向输出插值处失配
 INFER_ALIGN = 32
@@ -73,6 +74,43 @@ def infer_target_size(width: int, height: int, infer_size: int | None = None) ->
     if width >= height:
         return (limit, _align32(height * scale))
     return (_align32(width * scale), limit)
+
+
+def infer_tile_target_size(width: int, height: int, infer_size: int | None = None) -> tuple[int, int]:
+    """单个 tile 的等比推理尺寸，长边不超过限制，宽高均按 32 向下对齐。
+
+    与整图 handler 不同，tile 路径不会把短边 <=1024 的输入强行拉成正方形。
+    极小短边仍保留模型所需的最小 32px。
+    """
+    limit = config.INFER_SIZE if infer_size is None else infer_size
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < INFER_ALIGN:
+        raise ValueError("infer_size 必须是 >=32 的整数")
+    if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+        raise ValueError("tile 宽高必须是正整数")
+    scale = min(1.0, limit / float(max(width, height)))
+    tw = max(INFER_ALIGN, int(width * scale) // INFER_ALIGN * INFER_ALIGN)
+    th = max(INFER_ALIGN, int(height * scale) // INFER_ALIGN * INFER_ALIGN)
+    return (tw, th)
+
+
+def _forward_tile(model, torch, transforms, tile: Image.Image, target_size: tuple[int, int]) -> np.ndarray:
+    """对单块执行预处理、前向、sigmoid 与浮点 alpha 还原。"""
+    tw, th = target_size
+    to_tensor = transforms.Compose([
+        transforms.Resize((th, tw)),
+        transforms.ToTensor(),
+        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    ])
+    x = to_tensor(tile).unsqueeze(0)
+    param = next(model.parameters())
+    x = x.to(device=param.device, dtype=param.dtype)
+    with torch.no_grad():
+        out = model(x)
+    preds = out[-1] if isinstance(out, (list, tuple)) else out
+    alpha = preds.squeeze().float().sigmoid().cpu().numpy()
+    if alpha.ndim == 3:
+        alpha = alpha[0]
+    return restore_alpha(alpha, tile.size)
 
 
 def restore_alpha(alpha: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -163,34 +201,51 @@ class BiRefNetAdapter:
                 self._detail = f"加载失败：{exc}"
                 raise
 
-    def predict(self, image: Image.Image) -> np.ndarray:
+    def predict(self, image: Image.Image, *, tiled: bool | None = None) -> np.ndarray:
         """真实 BiRefNet 推理，返回 [H,W] float32 alpha（尺寸=原图）。
 
-        预处理与官方 handler 一致：ImageNet 归一化、eval 模式取最后一个尺度
-        预测并 sigmoid；输入尺寸见 infer_target_size（长边 = INFER_SIZE）。
-        模型为 FP16（CUDA）时输入同步转半精度；alpha 浮点还原到原图尺寸。
+        ``tiled=None`` 时按配置自动分块；False 强制整图，True 强制分块。
+        整图路径保留既有正方形 handler 口径，tile 路径从原图裁剪并逐块等比
+        缩放。模型只加载一次，alpha 全程使用 float32，仅在最终导出时量化。
         """
         model = self._ensure_model()  # 未就绪时抛 ModelNotReady
         torch, transforms = _load_runtime()
 
         img = image.convert("RGB")
         w, h = img.size
-        tw, th = infer_target_size(w, h)
-        to_tensor = transforms.Compose([
-            transforms.Resize((th, tw)),
-            transforms.ToTensor(),
-            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-        ])
-        x = to_tensor(img).unsqueeze(0)
-        param = next(model.parameters())
-        x = x.to(device=param.device, dtype=param.dtype)
-        with torch.no_grad():
-            out = model(x)
-        preds = out[-1] if isinstance(out, (list, tuple)) else out
-        alpha = preds.squeeze().float().sigmoid().cpu().numpy()
-        if alpha.ndim == 3:
-            alpha = alpha[0]
-        return restore_alpha(alpha, (w, h))
+        if tiled is None:
+            use_tiles = config.TILING_THRESHOLD > 0 and max(w, h) > config.TILING_THRESHOLD
+        else:
+            use_tiles = tiled
+
+        if not use_tiles:
+            return _forward_tile(model, torch, transforms, img, infer_target_size(w, h))
+
+        canvas = np.zeros((h, w), dtype=np.float32)
+        weight_sum = np.zeros((h, w), dtype=np.float32)
+        for x0, y0, x1, y1 in iter_tile_boxes(w, h, config.TILE_SIZE, config.TILE_OVERLAP):
+            tile = img.crop((x0, y0, x1, y1))
+            target_size = infer_tile_target_size(tile.width, tile.height)
+            alpha = _forward_tile(model, torch, transforms, tile, target_size)
+            weights = blend_weights(
+                tile.width,
+                tile.height,
+                x0,
+                y0,
+                x1,
+                y1,
+                w,
+                h,
+                config.TILE_OVERLAP,
+            )
+            region = (slice(y0, y1), slice(x0, x1))
+            canvas[region] += alpha * weights
+            weight_sum[region] += weights
+
+        if np.any(weight_sum <= 0):
+            raise RuntimeError("分块权重覆盖不完整，无法安全融合 alpha")
+        canvas /= weight_sum
+        return np.clip(canvas, 0.0, 1.0).astype(np.float32, copy=False)
 
 
 adapter = BiRefNetAdapter()
