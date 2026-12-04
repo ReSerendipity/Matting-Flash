@@ -27,7 +27,14 @@ python -m venv .venv
 
 ## 模型下载（可选；不自动执行）
 
-无权重时 UI 显示 `NOT_READY`，不会伪造推理。下载官方通用权重（约 444MB）：
+无权重时 UI 显示 `NOT_READY`，不会伪造推理。默认从魔搭下载官方通用权重与模型代码（约 444MB）：
+
+```powershell
+python scripts/download_models.py          # 魔搭 ReSerendipity/Matting-Flash-BiRefNet → weights/
+python scripts/download_models.py --check  # 只检查本地文件是否齐全
+```
+
+魔搭不可达时回退 HuggingFace：
 
 ```powershell
 pip install "huggingface-hub>0.25"
@@ -35,6 +42,13 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 ```
 
 如需真实推理还需安装较重依赖（torch/transformers 等，见 requirements.txt 注释）。权重放在 `weights/` 即可被识别；可用环境变量 `MATTING_WEIGHTS_DIR` 改路径。
+
+安装版在安装目录执行（权重目录默认 `%LOCALAPPDATA%\Matting-Flash\weights`，由 `MATTING_WEIGHTS_DIR` 注入）：
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Matting-Flash\app\runtime\python.exe" `
+  "$env:LOCALAPPDATA\Programs\Matting-Flash\app\scripts\download_models.py"
+```
 
 ## 最小使用
 

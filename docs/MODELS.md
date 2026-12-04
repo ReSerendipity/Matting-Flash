@@ -16,13 +16,21 @@
 
 ## 下载说明（需联网，由用户自行执行）
 
+默认从魔搭镜像 `ReSerendipity/Matting-Flash-BiRefNet` 下载（MIT，HF `ZhengPeng7/BiRefNet` 的逐字节镜像，保留 `from_pretrained` 所需目录结构）：
+
 ```powershell
-# 示例：下载官方通用权重到项目 weights 目录（约 444MB）
+python scripts/download_models.py           # 下载全部所需文件到 weights/（约 444MB）
+python scripts/download_models.py --check   # 只核对本地文件字节数与 model.safetensors 的 SHA256
+```
+
+脚本硬校验 `model.safetensors`：444,473,596 字节、SHA256 `9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154`；小文件校验字节数。
+
+魔搭不可达时回退 HuggingFace：
+
+```powershell
 pip install "huggingface-hub>0.25"
 python -c "from huggingface_hub import snapshot_download; snapshot_download('ZhengPeng7/BiRefNet', local_dir='weights')"
 ```
-
-或在 README 记录的同源地址手动下载 `model.safetensors` 放入 `weights/`。
 
 ## 权重许可口径
 
