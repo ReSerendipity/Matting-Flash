@@ -43,11 +43,12 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 
 如需真实推理还需安装较重依赖（torch/transformers 等，见 requirements.txt 注释）。权重放在 `weights/` 即可被识别；可用环境变量 `MATTING_WEIGHTS_DIR` 改路径。
 
-安装版在安装目录执行（权重目录默认 `%LOCALAPPDATA%\Matting-Flash\weights`，由 `MATTING_WEIGHTS_DIR` 注入）：
+安装版在安装目录执行（权重默认放应用数据目录；首次用 GUI 打开一次会自动创建，也可先手动建目录）：
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Matting-Flash\app\runtime\python.exe" `
-  "$env:LOCALAPPDATA\Programs\Matting-Flash\app\scripts\download_models.py"
+  "$env:LOCALAPPDATA\Programs\Matting-Flash\app\scripts\download_models.py" `
+  --dest "$env:LOCALAPPDATA\Matting-Flash\weights"
 ```
 
 ## 最小使用
