@@ -34,8 +34,8 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 
 ## 权重许可口径
 
-- HF 各模型卡标注 MIT；GitHub 仓库 LICENSE 为 MIT。
-- HF 讨论区 #23（2026-09）：作者确认权重可在 MIT 下使用；同时提示训练数据
+- 默认分发仓 `ReSerendipity/Matting-Flash-BiRefNet` 为 HuggingFace `ZhengPeng7/BiRefNet` 的逐字节镜像，仓库内附 `LICENSE`（MIT）。
+- 上游 HF 模型卡与 GitHub 仓库均标注 MIT；HF 讨论区 #23（2026-09）：作者确认权重可在 MIT 下使用，同时提示训练数据
   （DIS5K 等）条款存在理论上的商用争议，如需 100% 确定性应另行咨询数据集方。
   本章即差异核对的权威记录，不再引用仓外的 phase-a.md。
 - GitHub Release v1 另提供 `.pth` 与 `.onnx`（general pth ≈ 885MB），同为官方
