@@ -23,6 +23,17 @@ Desktop.ini
 .vscode/
 .idea/
 
-# 桌面壳构建产物（构建根在 D 盘；这些路径即使出现在仓内也不入库）
+# 桌面壳构建产物（默认构建根为仓内 build/；这些路径即使出现在仓内也不入库）
 desktop/node_modules/
 desktop/src-tauri/target/
+
+# 仅本地容器与 agent 契约（governance §7/§13.1）
+AGENTS.md
+/local/*
+!/local/agents/
+/local/agents/*
+!/local/agents/GOTCHAS.md
+!/local/agents/REVISION_LOG.md
+
+# 本机桌面构建输出
+/build/
