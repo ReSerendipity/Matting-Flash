@@ -37,3 +37,12 @@ AGENTS.md
 
 # 本机桌面构建输出
 /build/
+
+# 运行库与上传暂存：不入库（governance §9）
+# tasks.sqlite3* 由 app/queue.py 产生；data/licenses/ 许可库见 app/integrated_app/family_licensing.py
+tasks.sqlite3
+tasks.sqlite3-shm
+tasks.sqlite3-wal
+spool/
+data/licenses/
+data/licenses/*.sqlite3
