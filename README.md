@@ -1,5 +1,9 @@
 # Matting-Flash
 
+[![CI](https://github.com/ReSerendipity/Matting-Flash/actions/workflows/ci.yml/badge.svg)](https://github.com/ReSerendipity/Matting-Flash/actions/workflows/ci.yml) · [![License](https://img.shields.io/github/license/ReSerendipity/Matting-Flash)](LICENSE)
+
+> 治理规范：[ReSerendipity/.github/governance](https://github.com/ReSerendipity/.github/tree/main/governance)
+
 本地通用图片抠图与透明背景导出工作台。源码可运行、测试完整；真实 BiRefNet 推理已在本机 RTX 5070 Ti Laptop 12GB 跑通，状态 `MODEL_TESTED`（2026-11-24 基线；2026-11-27 已补 >2K、批量 2 张、FP16 上卡顺序三组边界，见下文 S4）。**2026-11-29 复测因 GPU 被其他进程占用、在模型加载前失败，最新一轮真实质量/批量/显存回归尚未完成**——历史证据与最新复测口径分开看。
 
 ## 定位与边界
@@ -9,6 +13,18 @@
 - 轻量后处理：边缘羽化、阈值、二值化、腐蚀/膨胀；所有参数可一键复位。
 - 单图提交后可见 `RUNNING` 进度条与计时，完成显示尺寸/耗时并可下载；批量队列：串行处理、失败重试（新建任务）、取消、结果下载。
 - **不是**闪卡生成器；不做卡面、3D 查看或字体设计。与 Card-Studio（浏览器内 MODNet 闪卡工作流）无关，本项目不修改 Card-Studio。
+
+**工作台实拍（2026-12-14，真实运行界面，示例输入为程序化合成图）**
+
+![主界面：导入合成图后的工作台（原图预览、后处理参数、批量队列与三联预览区）](docs/assets/readme-matting-flash-01-home-20261214.png)
+
+![批量任务串行处理中：队列两条均为 queued，附取消入口](docs/assets/readme-matting-flash-02-batch-queued-20261214.png)
+
+![批量完成态：逐文件 done 状态、成功计数与下载入口](docs/assets/readme-matting-flash-03-batch-done-20261214.png)
+
+![单图完成态：三联预览（原图/蒙版 alpha/结果）、完成计时与透明 PNG 下载入口](docs/assets/readme-matting-flash-04-single-result-20261214.png)
+
+*图注：自上而下依次为——导入一张合成测试图后的工作台首屏；提交 2 张图后的批量队列（串行处理中，状态 `queued`）；批量结束后逐文件 `done` 与「完成 7 / 共 7」计数及下载入口；单图任务完成态——三联预览 + 「完成 · 800×600 · 2.7s」计时与「下载透明 PNG」按钮（该完成态展示依赖一处已修复的前端缺陷修复，见提交说明）。画面不含本机路径等可识别元素。*
 
 ## 当前验证状态（诚实口径）
 
@@ -83,7 +99,7 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 - 安装包与数据分卷需同目录：`Matting-Flash-Setup-v<version>.exe` + `Matting-Flash-Data.7z.001..NNN`（SHA256 见 `SHA256SUMS`）。
 - 安装落 `%LOCALAPPDATA%\Programs\Matting-Flash`；权重/结果/日志落 `%LOCALAPPDATA%\Matting-Flash\{weights,results,logs}`，卸载默认保留。
 - 缺权重也可启动：加载页与页头显示 `NOT_READY`，提交返回 409 `MODEL_NOT_READY`；把 `model.safetensors` 放进权重目录即可（见 `docs/MODELS.md`）。
-- 构建（所有 target/分卷落 D 盘，产物不入 git）：
+- 构建（target/分卷默认落 `<仓库根>\build\`，可用 `-BuildRoot` 覆盖；产物不入 git）：
 
 ```powershell
 .\scripts\build_desktop_bundle.ps1 -ReuseRuntime
@@ -104,3 +120,21 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 - 标准档现在对最长边 >2048 的图像自动做原图重叠分块（每块长边 <=1024、float32 加权融合），<=2048 仍走整图 1024；tile 上下文/接缝与真实显存、质量回归尚未验证，2026-11-29 真实基准在模型加载前因 GPU 占用失败。`MATTING_TILING_THRESHOLD=0` 可回到 whole 基线；历史 S4 证据未被本次改动覆盖，详见 `docs/QUALITY.md` 与 `docs/MODELS.md`。
 - 批量并发为串行执行；单任务超时保护依赖客户端，服务端不设硬超时。重试会新建一条任务记录（原失败记录保留对照）。
 - 单图推理放在线程池执行，避免阻塞事件循环；进度为客户端计时 + 不确定进度条，服务端不回报百分比。
+
+## English
+
+Matting-Flash is a local image matting workbench that turns PNG/JPEG/WebP photos into transparent-background PNGs using BiRefNet. It provides a FastAPI web UI with original/mask/result preview, light post-processing (feather, threshold, binarize, erode/dilate), a serial batch queue with retry and cancel, and a stable JSON CLI (`python -m app.integrated_app.cli`). Real BiRefNet inference was verified on an RTX 5070 Ti Laptop (12 GB); without weights the service reports `NOT_READY` instead of faking output. Weights are downloaded on demand from the official `ZhengPeng7/BiRefNet` (with a ModelScope mirror) and are never committed or shipped.
+
+![Batch queue finished: per-file done states, success counter and download links](docs/assets/readme-matting-flash-03-batch-done-20261214.png)
+
+*Caption: the serial batch queue after completion — every file shows `done`, the header line reads "完成 7 / 共 7", and each row has a download link. Screenshot taken on 2026-12-14 from the real running local server with synthetic test images.*
+
+## 架构
+
+组件依赖、数据流、外部运行时与变更影响面见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+## 发布与更新（FAM-07/08/09）
+
+- FAM-07：Release 强制 `SHA256SUMS` + `SHA256SUMS.sig`（SSH Ed25519，`family-release-2026` / `family-release`）。先验签再校验安装包与分卷；缺签名拒绝更新。发布时执行 `scripts/release/sign_release.ps1`。
+- FAM-08：`family_update.ps1` 助手备份 `app/`、等待安装结果、轮询 `http://127.0.0.1:{port}/api/status`，失败回滚并重启旧版本；NSIS 失败分支写入结果文件。
+- FAM-09：内置 `family_licensing.py`，提供 `/license` 与 `/api/license/*`；EULA 接受记录持久化。

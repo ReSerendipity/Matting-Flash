@@ -28,6 +28,8 @@
   .triplet { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
   .view { border:1px solid var(--line); border-radius:10px; overflow:hidden; aspect-ratio:4/3; display:flex; align-items:center; justify-content:center; background:#000; }
   .view img { max-width:100%; max-height:100%; transition:transform .08s linear; }
+  .view { position:relative; }
+  #brushCanvas { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; display:none; }
   .view .ph { color:var(--muted); font-size:13px; text-align:center; padding:10px; }
   .cap { text-align:center; color:var(--muted); font-size:12px; margin-top:6px; }
   .checker { background-image:linear-gradient(45deg,#3a3f4b 25%,transparent 25%),linear-gradient(-45deg,#3a3f4b 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#3a3f4b 75%),linear-gradient(-45deg,transparent 75%,#3a3f4b 75%); background-size:16px 16px; background-position:0 0,0 8px,8px -8px,-8px 0; background-color:#2a2f3a; }
@@ -50,6 +52,11 @@
 </style>
 </head>
 <body>
+<div id="licenseBanner" style="display:none;padding:10px 16px;background:#3a2a12;color:#ffd48a;font:13px/1.5 system-ui,sans-serif">
+  <strong>许可已更新。</strong><span id="licenseText"></span>
+  <a href="/license" target="_blank" style="color:#ffe3b0">查看许可</a>
+  <button id="licenseAccept" type="button" style="margin-left:12px">接受</button>
+</div>
 <header>
   <h1>Matting-Flash</h1>
   <span id="modelBadge" class="badge notready">MODEL · NOT_READY</span>
@@ -85,6 +92,7 @@
     <section class="panel" style="margin-top:14px;">
       <h2>批量队列</h2>
       <div id="jobs" class="jobs"><div class="detail">暂无任务</div></div>
+      <button id="zipBtn" class="ghost" type="button" style="margin-top:8px;">打包下载已完成结果</button>
     </section>
   </div>
   <div>
@@ -99,11 +107,25 @@
             <option value="black">黑色</option>
           </select>
         </label>
+        <label class="chk">输出格式
+          <select id="format">
+            <option value="png">PNG</option>
+            <option value="webp">WebP</option>
+            <option value="avif">AVIF</option>
+          </select>
+        </label>
+      </div>
+      <div class="row" id="maskTools" style="display:none;justify-content:flex-start;gap:10px;">
+        <label>笔刷半径 <input id="brushRadius" type="range" min="2" max="64" value="16" /></label>
+        <label>模式 <select id="brushMode"><option value="erase">擦除</option><option value="restore">恢复</option></select></label>
+        <button id="brushApply" class="ghost" type="button">应用精修</button>
+        <button id="brushUndo" class="ghost" type="button">撤销</button>
+        <button id="brushClear" class="ghost" type="button">清除笔迹</button>
       </div>
       <div class="triplet">
         <div><div id="vOrig" class="view checker"><div class="ph">原图</div></div><div class="cap">原图</div></div>
         <div><div id="vMask" class="view checker"><div class="ph">蒙版</div></div><div class="cap">蒙版 alpha</div></div>
-        <div><div id="vResult" class="view checker"><div class="ph">结果（透明 PNG）</div></div><div class="cap">结果</div></div>
+        <div><div id="vResult" class="view checker"><div class="ph">结果（透明 PNG）</div><canvas id="brushCanvas"></canvas></div><div class="cap">结果 / 精修画布</div></div>
       </div>
       <div id="notReadyNote" class="err" style="margin-top:10px;"></div>
       <div style="margin-top:8px;"><a id="dl" class="ghost" style="display:none;padding:8px 14px;border-radius:8px;border:1px solid var(--line);color:var(--fg);text-decoration:none;">下载透明 PNG</a></div>
@@ -115,6 +137,10 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let selected = [];
 let defaults = {};
+let currentJob = null;
+let brushStrokes = [];
+let brushDrawing = false;
+let lastJobs = [];
 
 async function refreshStatus() {
   const r = await fetch('/api/status'); const s = await r.json();
@@ -138,7 +164,72 @@ function setView(id, src) {
   const v = $(id); v.innerHTML = '';
   if (!src) { v.innerHTML = '<div class="ph">' + ({vOrig:'原图',vMask:'蒙版',vResult:'结果（透明 PNG）'})[id] + '</div>'; return; }
   const im = new Image(); im.src = src; v.appendChild(im); applyZoom();
+  // #vResult 的笔刷画布会被上面的 innerHTML 清空；重建，避免 initBrush 拿到 null 导致完成回调中断。
+  if (id === 'vResult') {
+    const c = document.createElement('canvas');
+    c.id = 'brushCanvas';
+    v.appendChild(c);
+  }
 }
+
+function initBrush() {
+  const box = $('vResult'), canvas = $('brushCanvas'), img = box.querySelector('img');
+  $('maskTools').style.display = currentJob ? 'flex' : 'none';
+  if (!img) { canvas.style.display = 'none'; return; }
+  const setup = () => {
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    canvas.style.display = 'block';
+  };
+  if (img.complete) setup(); else img.onload = setup;
+  const point = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * canvas.width / rect.width,
+      y: (event.clientY - rect.top) * canvas.height / rect.height,
+    };
+  };
+  canvas.onpointerdown = (event) => {
+    brushDrawing = true;
+    canvas.setPointerCapture(event.pointerId);
+    brushStrokes.push({ ...point(event), radius: parseFloat($('brushRadius').value), mode: $('brushMode').value });
+  };
+  canvas.onpointermove = (event) => {
+    if (!brushDrawing) return;
+    const p = point(event);
+    const last = brushStrokes[brushStrokes.length - 1];
+    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 2) {
+      brushStrokes.push({ ...p, radius: parseFloat($('brushRadius').value), mode: $('brushMode').value });
+    }
+  };
+  canvas.onpointerup = () => { brushDrawing = false; };
+}
+
+async function refreshEditedJob(job) {
+  currentJob = job.job_id;
+  const bust = `?t=${Date.now()}`;
+  setView('vMask', job.preview.mask + bust);
+  setView('vResult', job.preview.result + bust);
+  const dl = $('dl'); dl.href = job.download_url + bust; dl.download = job.result_name;
+  initBrush();
+}
+
+$('brushApply').onclick = async () => {
+  if (!currentJob || !brushStrokes.length) return;
+  const response = await fetch(`/api/jobs/${encodeURIComponent(currentJob)}/mask/edit`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ strokes: brushStrokes }),
+  });
+  if (!response.ok) { $('submitErr').textContent = '精修失败'; return; }
+  brushStrokes = [];
+  await refreshEditedJob(await response.json());
+};
+$('brushUndo').onclick = async () => {
+  if (!currentJob) return;
+  const response = await fetch(`/api/jobs/${encodeURIComponent(currentJob)}/mask/undo`, { method: 'POST' });
+  if (response.ok) await refreshEditedJob(await response.json());
+};
+$('brushClear').onclick = () => { brushStrokes = []; };
 
 function params() {
   const t = $('threshold');
@@ -148,6 +239,7 @@ function params() {
     binarize: $('binarize').checked,
     erode: parseInt($('erode').value, 10),
     dilate: parseInt($('dilate').value, 10),
+    output_format: $('format').value,
   };
 }
 function syncLabels() {
@@ -228,7 +320,9 @@ $('runBtn').onclick = async () => {
     }
     if (!r.ok) { endRun('err', (j.detail && j.detail.message) || '任务失败'); return; }
     setView('vOrig', j.preview.original); setView('vMask', j.preview.mask); setView('vResult', j.preview.result);
-    const dl = $('dl'); dl.href = '/results/' + j.cutout_name; dl.download = j.cutout_name; dl.style.display = 'inline-block';
+    currentJob = j.job_id;
+    try { initBrush(); } catch (e) { console.warn('[matting] 笔刷初始化跳过：', e); }
+    const dl = $('dl'); dl.href = j.download_url || ('/results/' + j.cutout_name); dl.download = j.cutout_name; dl.style.display = 'inline-block';
     endRun('ok', `完成 · ${j.width}×${j.height} · ${((performance.now() - t0) / 1000).toFixed(1)}s · 透明 PNG 已生成，可下载`);
   } else {
     const fd = new FormData();
@@ -249,7 +343,14 @@ $('runBtn').onclick = async () => {
   }
 };
 
+$('zipBtn').onclick = () => {
+  const ids = lastJobs.filter(j => j.state === 'done').map(j => j.job_id);
+  if (!ids.length) { $('submitErr').textContent = '没有已完成任务可打包。'; return; }
+  window.location.href = `/api/batch/zip?ids=${encodeURIComponent(ids.join(','))}`;
+};
+
 function renderJobs(jobs) {
+  lastJobs = jobs;
   const box = $('jobs'); box.innerHTML = '';
   if (!jobs.length) { box.innerHTML = '<div class="detail">暂无任务</div>'; return; }
   jobs.forEach(j => {
@@ -360,6 +461,22 @@ refreshStatus();
       install.disabled = false;
     });
   }
+})();
+</script>
+<script>
+(async () => {
+  try {
+    const r = await fetch('/api/license/status');
+    const s = await r.json();
+    if (!s.available || !s.needs_acceptance) return;
+    document.getElementById('licenseText').textContent =
+      ` 许可版本 ${s.product.license_version} / EULA ${s.product.eula_version} 需要重新确认。`;
+    document.getElementById('licenseBanner').style.display = 'block';
+    document.getElementById('licenseAccept').onclick = async () => {
+      const a = await fetch('/api/license/accept', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+      if (a.ok) document.getElementById('licenseBanner').style.display = 'none';
+    };
+  } catch (e) { /* 许可接口不可用时不阻断主流程 */ }
 })();
 </script>
 </body>
