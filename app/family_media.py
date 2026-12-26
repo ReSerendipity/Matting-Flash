@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
-from typing import AsyncIterator, Mapping
 
 from starlette.requests import Request
 from starlette.responses import FileResponse, Response, StreamingResponse

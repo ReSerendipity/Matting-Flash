@@ -13,10 +13,10 @@ from starlette.concurrency import run_in_threadpool
 
 from . import __version__, config
 from .adapter import ModelNotReady, adapter
-from .metrics import LATENCY
 from .family_health import install_healthz
 from .family_media import ranged_file_response
 from .family_security import install_local_security
+from .metrics import LATENCY
 from .postprocess import PostParams, reset_params
 from .queue import InvalidFile, MattingService
 
@@ -229,6 +229,7 @@ def jobs_zip(ids: str = "") -> Response:
     import os as _os
     import tempfile
     import zipfile
+
     from starlette.background import BackgroundTask
 
     wanted = [item.strip() for item in ids.split(",") if item.strip()]

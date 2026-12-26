@@ -7,7 +7,7 @@ import json
 import sqlite3
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body
 from fastapi.responses import HTMLResponse
@@ -125,7 +125,8 @@ def register_license_routes(app, repo_root: Path, data_dir: Path) -> None:
         return {"available": True, "history": [_payload(r) for r in store.history(product["id"])]}
 
     @router.post("/api/license/accept")
-    def license_accept(body: dict = Body(default={})):
+    def license_accept(body: Annotated[dict | None, Body()] = None):
+        body = body or {}
         if product is None or store is None:
             return {"ok": False, "error": "LICENSES 未安装"}
         record = store.accept(product, user=str(body.get("user") or "local"))

@@ -5,8 +5,8 @@ MAT-01/03：批量只落盘不驻留内存；任务带 TTL/LRU；状态落 ``job
 """
 from __future__ import annotations
 
-import json
 import io
+import json
 import os
 import threading
 import time
@@ -595,7 +595,8 @@ class MattingService:
         draw = ImageDraw.Draw(image)
         for stroke in strokes:
             try:
-                x = float(stroke.get("x")); y = float(stroke.get("y"))
+                x = float(stroke.get("x"))
+                y = float(stroke.get("y"))
                 radius = max(0.5, min(512.0, float(stroke.get("radius", 12))))
             except (TypeError, ValueError):
                 continue

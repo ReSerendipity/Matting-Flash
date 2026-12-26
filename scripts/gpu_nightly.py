@@ -26,9 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import shutil
-import statistics
 import subprocess
 import sys
 import threading
@@ -110,7 +108,7 @@ class PeakVram:
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
-    def __enter__(self) -> "PeakVram":
+    def __enter__(self) -> PeakVram:
         self._thread.start()
         return self
 

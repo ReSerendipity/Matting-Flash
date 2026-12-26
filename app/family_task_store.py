@@ -13,10 +13,11 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 TASK_STATUSES = ("pending", "running", "done", "failed", "cancelled", "interrupted")
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled", "interrupted"})

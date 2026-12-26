@@ -6,9 +6,9 @@ import logging
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
 
 from fastapi import FastAPI
 

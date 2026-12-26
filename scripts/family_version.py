@@ -10,9 +10,9 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 PY_VERSION_RE = re.compile(r"(?m)^version\s*=\s*[\"']([^\"']+)[\"']")

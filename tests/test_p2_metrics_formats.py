@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
 from PIL import Image
 
 from app.export_png import save_transparent
-from app.metrics import LATENCY, LatencyWindow
+from app.metrics import LatencyWindow
 
 
 def test_latency_window_percentiles():
