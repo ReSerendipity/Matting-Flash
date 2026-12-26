@@ -33,6 +33,26 @@ TILE_OVERLAP = int(os.environ.get("MATTING_TILE_OVERLAP", "128"))
 MAX_RETRY_ATTEMPTS = int(os.environ.get("MATTING_MAX_RETRY", "2"))
 JOB_TIMEOUT_SECONDS = float(os.environ.get("MATTING_JOB_TIMEOUT", "120"))
 
+# MAT-01/03：批量上限与任务生命周期
+MAX_BATCH_FILES = int(os.environ.get("MATTING_MAX_BATCH_FILES", "50"))
+MAX_BATCH_MB = int(os.environ.get("MATTING_MAX_BATCH_MB", "500"))
+UPLOAD_CHUNK_BYTES = 1024 * 1024
+JOB_TTL_SECONDS = float(os.environ.get("MATTING_JOB_TTL_SECONDS", str(24 * 3600)))
+MAX_JOBS = int(os.environ.get("MATTING_MAX_JOBS", "100"))
+
+# MAT-06：可选推理优化；默认保持原路径，显式开启后才改变执行计划。
+WARMUP = os.environ.get("MATTING_WARMUP", "0") == "1"
+CHANNELS_LAST = os.environ.get("MATTING_CHANNELS_LAST", "0") == "1"
+TORCH_COMPILE = os.environ.get("MATTING_TORCH_COMPILE", "0") == "1"
+
+
+def spool_dir() -> Path:
+    """上传暂存目录：默认与 results 同级，测试改 RESULTS_DIR 时自动跟随。"""
+    override = os.environ.get("MATTING_SPOOL_DIR", "").strip()
+    if override:
+        return Path(override)
+    return RESULTS_DIR.parent / "spool"
+
 
 def find_weight_file() -> Path | None:
     """返回本地已存在的权重文件路径；不存在则 None（对应 UI 的 NOT_READY）。"""

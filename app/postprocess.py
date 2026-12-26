@@ -22,6 +22,8 @@ class PostParams:
     erode: int = 0
     # 膨胀半径（像素，灰度 max 滤波）。
     dilate: int = 0
+    # MAT-07：透明结果格式 png/webp/avif。
+    output_format: str = "png"
 
     def validate(self) -> None:
         if self.feather_radius < 0:
@@ -32,6 +34,8 @@ class PostParams:
             raise ValueError("erode/dilate 必须 >= 0")
         if self.erode > 8 or self.dilate > 8:
             raise ValueError("erode/dilate 半径过大（<=8）")
+        if self.output_format not in ("png", "webp", "avif"):
+            raise ValueError("output_format 仅支持 png/webp/avif")
 
 
 DEFAULTS = PostParams()

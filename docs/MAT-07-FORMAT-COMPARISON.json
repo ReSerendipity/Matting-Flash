@@ -1,0 +1,124 @@
+{
+  "schema": "mat07-format-comparison/1",
+  "generated_at": "2026-12-05T16:48:32.741431+00:00",
+  "encoder": {
+    "pillow": "13.0.0",
+    "webp": true,
+    "avif": true
+  },
+  "reference": "png rgba",
+  "metric": "RGB PSNR / alpha MAE / size vs PNG",
+  "sizes": [
+    {
+      "width": 512,
+      "height": 512,
+      "formats": [
+        {
+          "format": "png",
+          "available": true,
+          "bytes": 574878,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true
+        },
+        {
+          "format": "webp",
+          "available": true,
+          "bytes": 449078,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true,
+          "size_vs_png_pct": -21.88
+        },
+        {
+          "format": "avif",
+          "available": true,
+          "bytes": 83937,
+          "mode": "RGBA",
+          "psnr_rgb_db": 34.125,
+          "alpha_mae": 0.012,
+          "alpha_lossless": false,
+          "size_vs_png_pct": -85.4
+        }
+      ]
+    },
+    {
+      "width": 1024,
+      "height": 1024,
+      "formats": [
+        {
+          "format": "png",
+          "available": true,
+          "bytes": 2295051,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true
+        },
+        {
+          "format": "webp",
+          "available": true,
+          "bytes": 1765334,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true,
+          "size_vs_png_pct": -23.08
+        },
+        {
+          "format": "avif",
+          "available": true,
+          "bytes": 322741,
+          "mode": "RGBA",
+          "psnr_rgb_db": 34.235,
+          "alpha_mae": 0.006,
+          "alpha_lossless": false,
+          "size_vs_png_pct": -85.94
+        }
+      ]
+    },
+    {
+      "width": 2048,
+      "height": 2048,
+      "formats": [
+        {
+          "format": "png",
+          "available": true,
+          "bytes": 9176456,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true
+        },
+        {
+          "format": "webp",
+          "available": true,
+          "bytes": 6862556,
+          "mode": "RGBA",
+          "psnr_rgb_db": Infinity,
+          "alpha_mae": 0.0,
+          "alpha_lossless": true,
+          "size_vs_png_pct": -25.22
+        },
+        {
+          "format": "avif",
+          "available": true,
+          "bytes": 1270062,
+          "mode": "RGBA",
+          "psnr_rgb_db": 34.281,
+          "alpha_mae": 0.003,
+          "alpha_lossless": false,
+          "size_vs_png_pct": -86.16
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "WebP 使用有损 quality=90（Pillow 默认），alpha 单独记录；",
+    "AVIF 使用 Pillow 默认编码参数；编码器缺失时 available=false；",
+    "样本为合成渐变/噪点/硬边/半透明图，不代表所有真实照片；",
+    "本报告不加载分割模型、不触发 GPU。"
+  ]
+}

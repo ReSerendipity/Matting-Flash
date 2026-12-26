@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from . import config
+from .metrics import timed
 from .tiling import blend_weights, iter_tile_boxes
 
 # 推理输入边长对齐：BiRefNet 编码器 32 倍下采样，非 32 倍数容易在侧向输出插值处失配
@@ -193,8 +194,22 @@ class BiRefNetAdapter:
                     model.to("cuda")
                 else:
                     model.to("cpu")
+                if config.CHANNELS_LAST and torch.cuda.is_available():
+                    model.to(memory_format=torch.channels_last)
+                if config.TORCH_COMPILE:
+                    model = torch.compile(model)
                 self._model = model
                 self._state = ModelState.READY
+                if config.WARMUP:
+                    try:
+                        _, transforms = _load_runtime()
+                        _forward_tile(
+                            model, torch, transforms,
+                            Image.new("RGB", (64, 64), (128, 128, 128)),
+                            (64, 64),
+                        )
+                    except Exception:  # noqa: BLE001 - warmup 失败不阻断真实推理
+                        logging.getLogger("matting.adapter").warning("warmup 失败", exc_info=True)
                 return model
             except Exception as exc:
                 self._state = ModelState.FAILED
@@ -202,6 +217,11 @@ class BiRefNetAdapter:
                 raise
 
     def predict(self, image: Image.Image, *, tiled: bool | None = None) -> np.ndarray:
+        """MAT-06：记录 p50/p95 延迟后执行真实推理。"""
+        with timed():
+            return self._predict_impl(image, tiled=tiled)
+
+    def _predict_impl(self, image: Image.Image, *, tiled: bool | None = None) -> np.ndarray:
         """真实 BiRefNet 推理，返回 [H,W] float32 alpha（尺寸=原图）。
 
         ``tiled=None`` 时按配置自动分块；False 强制整图，True 强制分块。

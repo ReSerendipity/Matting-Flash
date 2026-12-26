@@ -33,6 +33,24 @@ def save_transparent_png(image_rgba: Image.Image, path: Path) -> Path:
     return path
 
 
+def save_transparent(image_rgba: Image.Image, path: Path, fmt: str = "png") -> Path:
+    """MAT-07：按格式保存透明结果；AVIF 依赖 Pillow 插件，缺失时明确失败。"""
+    fmt = (fmt or "png").lower()
+    if fmt == "png":
+        return save_transparent_png(image_rgba, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "webp":
+        image_rgba.save(path, format="WEBP", lossless=True, quality=100, method=6)
+        return path
+    if fmt == "avif":
+        try:
+            image_rgba.save(path, format="AVIF", quality=90)
+        except (KeyError, OSError, ValueError) as exc:
+            raise ValueError(f"当前 Pillow 不支持 AVIF 编码：{exc}") from exc
+        return path
+    raise ValueError("仅支持 png/webp/avif")
+
+
 def alpha_to_image(alpha: np.ndarray) -> Image.Image:
     """把 alpha 单独渲染成可视化的黑白蒙版图（用于预览）。"""
     a = np.clip(np.asarray(alpha, dtype=np.float32), 0.0, 1.0)

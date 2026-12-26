@@ -1,0 +1,28 @@
+{
+  "schema": "mat06-latency/1",
+  "status": "MEASURED",
+  "generated_at": "2026-12-05T16:52:46.014459+00:00",
+  "device": "cpu",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.10",
+  "input": "512x512 synthetic portrait",
+  "warmup": true,
+  "runs": 6,
+  "load_and_warmup_ms": 28914.4,
+  "first_inference_ms": 577.49,
+  "steady_p50_ms": 215.38,
+  "steady_p95_ms": 222.66,
+  "steady_min_ms": 191.86,
+  "steady_max_ms": 222.66,
+  "latency_window": {
+    "count": 7,
+    "p50_ms": 215.49,
+    "p95_ms": 577.37,
+    "last_ms": 577.37
+  },
+  "notes": [
+    "CPU only: CUDA_VISIBLE_DEVICES 已置空，未触发 GPU 推理；",
+    "本基线用于验证 warmup/延迟窗口接线，不能外推 GPU 性能；",
+    "真实图片质量与耗时受分辨率、tiling、硬件影响。"
+  ]
+}
