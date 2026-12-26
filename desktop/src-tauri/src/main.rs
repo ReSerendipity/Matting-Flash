@@ -1,6 +1,7 @@
 // Prevents additional console window on Windows in release
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod family_update;
 mod health_check;
 mod paths;
 mod port_manager;
@@ -331,11 +332,15 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     window::build_main_window(&handle)?;
 
-    // 启动自动检查更新：网络失败静默，不打断模型启动。
-    let update_handle = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = updater::check_update(update_handle, true).await;
-    });
+    // 启动自动检查更新：网络失败静默，不打断模型启动；FAM-13 支持环境开关。
+    if updater::auto_check_enabled() {
+        let update_handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = updater::check_update(update_handle, true).await;
+        });
+    } else {
+        log::info!("自动检查更新已关闭（FAMILY_AUTO_CHECK_UPDATE）");
+    }
 
     let startup_handle = handle.clone();
     let startup_state = python_state.clone();

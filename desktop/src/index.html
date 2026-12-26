@@ -227,6 +227,12 @@
         const p = event.payload;
         if (p && p.message) $("mfdu-body").textContent = p.message;
       });
+      bridge.listen("update-available", (event) => {
+        const info = event && event.payload;
+        if (!info) return;
+        $("mfdu-body").textContent = updateSummary(info);
+        $("startUpdate").hidden = false;
+      });
       bridge.listen("update-error", (event) => {
         const p = event.payload || {};
         $("mfdu-body").textContent = "更新失败：" + (p.message || "未知错误");

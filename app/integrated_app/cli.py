@@ -24,6 +24,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from app.adapter import ModelNotReady  # noqa: E402
+from app.family_cli import handle_meta_command  # noqa: E402
 from app.integrated_app.cli_output import (  # noqa: E402
     EXIT_OK,
     Result,
@@ -48,6 +49,10 @@ def _add_local(parser: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="matting", description="Matting-Flash CLI（本地抠图工作台）")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p_help = sub.add_parser("help", help="输出完整命令树；--json 输出机器可读契约")
+    p_help.add_argument("command_path", nargs="*", help="要查看的子命令路径，如 jobs cancel")
+    sub.add_parser("doctor", help="环境自检：Python/版本源/数据目录/磁盘/端口/发布工具链")
 
     p_single = sub.add_parser("single", help="单图抠图")
     p_single.add_argument("-i", "--input", required=True, help="输入图片路径")
@@ -242,6 +247,9 @@ def _main_impl(raw: list[str], as_json: bool) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    meta = handle_meta_command(raw, build_parser(), prog="matting")
+    if meta is not None:
+        return meta
     as_json = "--json" in raw
     if as_json:
         raw = [a for a in raw if a != "--json"]

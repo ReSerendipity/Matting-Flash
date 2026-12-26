@@ -18,6 +18,14 @@ ${Using:StrFunc} UnStrRep
 !define APP_REG_KEY "Software\Matting-Flash"
 !define USER_DATA_DIR "$LOCALAPPDATA\Matting-Flash"
 !define DATA_PREFIX "Matting-Flash-Data.7z"
+!define UPDATE_RESULT "$LOCALAPPDATA\Matting-Flash\updates\${APP_VERSION}\installer-result-${APP_VERSION}.json"
+
+!macro WriteFamilyUpdateResult SUCCESS MESSAGE
+  CreateDirectory "$LOCALAPPDATA\Matting-Flash\updates\${APP_VERSION}"
+  FileOpen $9 "${UPDATE_RESULT}" w
+  FileWrite $9 '{"success":${SUCCESS},"message":"${MESSAGE}","version":"${APP_VERSION}"}'
+  FileClose $9
+!macroend
 
 !ifndef APP_VERSION
   !define APP_VERSION "0.1.0"
@@ -174,6 +182,7 @@ Section "${APP_DISPLAY_NAME}" SEC_APP
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "缺少数据分卷 ${DATA_PREFIX}.001。$\r$\n请确认 ${APP_NAME}-Data.7z.001..NNN 与安装器位于同一目录后重试（SHA256 见 SHA256SUMS）。"
     ${EndIf}
+    !insertmacro WriteFamilyUpdateResult "false" "missing data volume"
     Abort
   ${EndIf}
 
@@ -184,6 +193,7 @@ Section "${APP_DISPLAY_NAME}" SEC_APP
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "安装器内嵌的解压工具缺失，安装器可能已损坏，请重新获取。"
     ${EndIf}
+    !insertmacro WriteFamilyUpdateResult "false" "7za missing"
     Abort
   ${EndIf}
 
@@ -195,6 +205,7 @@ Section "${APP_DISPLAY_NAME}" SEC_APP
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "数据解压失败（7z 错误码 $0）。$\r$\n请检查：1) 磁盘空间是否充足（约需 6GB）；2) 数据分卷是否齐全（SHA256SUMS 校验）；3) 分卷是否与安装器同目录。"
     ${EndIf}
+    !insertmacro WriteFamilyUpdateResult "false" "7z extraction failed"
     Abort
   ${EndIf}
 
@@ -205,12 +216,14 @@ Section "${APP_DISPLAY_NAME}" SEC_APP
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "安装异常：未找到 ${APP_EXE}。"
     ${EndIf}
+    !insertmacro WriteFamilyUpdateResult "false" "shell exe missing"
     Abort
   ${EndIf}
   ${IfNot} ${FileExists} "$INSTDIR\app\scripts\desktop_launch.py"
     ${IfNot} ${Silent}
       MessageBox MB_ICONSTOP "安装异常：应用代码不完整（缺少 app\scripts\desktop_launch.py）。"
     ${EndIf}
+    !insertmacro WriteFamilyUpdateResult "false" "app code incomplete"
     Abort
   ${EndIf}
 
@@ -256,6 +269,7 @@ Section "${APP_DISPLAY_NAME}" SEC_APP
   ; Rust updater 以 `/S /RELAUNCH` 启动本安装包；普通安装不带该标志，不受影响。
   ; 用 $CMDLINE + StrStr 检测，避免引入额外插件；路径含空格由引号包裹。
   ${StrStr} $0 "$CMDLINE" "/RELAUNCH"
+  !insertmacro WriteFamilyUpdateResult "true" "installed"
   ${If} $0 != ""
     DetailPrint "更新安装完成，正在重新启动 ${APP_DISPLAY_NAME}…"
     Exec '"$INSTDIR\${APP_EXE}"'

@@ -5,12 +5,16 @@ Windows 工具环境禁止直接调 cmd.exe / 改注册表，因此 .cmd 与 NSI
 """
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-ENTRY = r"C:\Users\Doro\AppData\Local\Programs\Matting-Flash"
+# 合成夹具：按本机环境动态拼出同形态安装目录，源码不写死机器路径。
+_ENTRY_ROOT = os.environ.get("LOCALAPPDATA", tempfile.gettempdir()).rstrip("\\")
+ENTRY = _ENTRY_ROOT + r"\Programs\Matting-Flash"
 
 
 def nsis_add_to_user_path(path: str, entry: str = ENTRY) -> str:

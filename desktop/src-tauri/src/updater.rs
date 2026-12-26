@@ -27,7 +27,30 @@ const REPO: &str = "Matting-Flash";
 const ASSET_TEMPLATE: &str = "Matting-Flash-Setup-v{version}.exe";
 const DATA_PREFIX: &str = "Matting-Flash-Data.7z.";
 const SUMS_NAME: &str = "SHA256SUMS";
+const SUMS_SIG_NAME: &str = crate::family_update::SUMS_SIG_NAME;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// FAM-12：更新 API 源可配置，只接受 https 或本机回环。
+fn family_normalize_base(raw: &str) -> Option<String> {
+    family_core::updater::normalize_api_base(raw)
+}
+
+fn family_api_base() -> String {
+    std::env::var("FAMILY_UPDATE_API_BASE")
+        .ok()
+        .and_then(|raw| family_normalize_base(&raw))
+        .unwrap_or_else(|| "https://api.github.com".to_string())
+}
+
+fn releases_url(page_size: usize) -> String {
+    format!(
+        "{}/repos/{}/{}/releases?per_page={}",
+        family_api_base(),
+        OWNER,
+        REPO,
+        page_size
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,6 +58,7 @@ pub enum AssetKind {
     Setup,
     Data,
     Sums,
+    Signature,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,6 +207,18 @@ fn resolve_assets(release: &GhRelease) -> Result<(String, Vec<UpdateAsset>)> {
         ));
     }
 
+    let signatures: Vec<_> = release
+        .assets
+        .iter()
+        .filter(|asset| asset.name == SUMS_SIG_NAME)
+        .collect();
+    if signatures.len() != 1 {
+        return Err(anyhow!(
+            "发布签名不存在或重名：需要唯一 {SUMS_SIG_NAME}，实际 {} 个",
+            signatures.len()
+        ));
+    }
+
     let mut volumes: Vec<_> = release
         .assets
         .iter()
@@ -214,6 +250,7 @@ fn resolve_assets(release: &GhRelease) -> Result<(String, Vec<UpdateAsset>)> {
             .map(|(asset, _)| to_update_asset(asset, AssetKind::Data)),
     );
     assets.push(to_update_asset(sums[0], AssetKind::Sums));
+    assets.push(to_update_asset(signatures[0], AssetKind::Signature));
     validate_asset_set(&version, &assets)?;
     Ok((version, assets))
 }
@@ -223,6 +260,7 @@ fn validate_asset_set(version: &str, assets: &[UpdateAsset]) -> Result<()> {
     let setup_name = asset_name(ASSET_TEMPLATE, version);
     let mut setup_count = 0usize;
     let mut sums_count = 0usize;
+    let mut signature_count = 0usize;
     let mut volumes = BTreeMap::new();
 
     for asset in assets {
@@ -233,6 +271,8 @@ fn validate_asset_set(version: &str, assets: &[UpdateAsset]) -> Result<()> {
             setup_count += 1;
         } else if asset.name == SUMS_NAME {
             sums_count += 1;
+        } else if asset.name == SUMS_SIG_NAME {
+            signature_count += 1;
         } else if asset.name.starts_with(DATA_PREFIX) {
             let number = volume_number(&asset.name)?;
             if volumes.insert(number, asset.name.as_str()).is_some() {
@@ -250,6 +290,11 @@ fn validate_asset_set(version: &str, assets: &[UpdateAsset]) -> Result<()> {
     }
     if sums_count != 1 {
         return Err(anyhow!("需要唯一 {SUMS_NAME}，实际 {sums_count} 个"));
+    }
+    if signature_count != 1 {
+        return Err(anyhow!(
+            "需要唯一 {SUMS_SIG_NAME}，实际 {signature_count} 个"
+        ));
     }
     if volumes.is_empty() {
         return Err(anyhow!("缺少数据分卷 {DATA_PREFIX}001"));
@@ -306,7 +351,7 @@ fn build_client(timeout: Duration) -> Result<Client> {
 }
 
 async fn fetch_latest(client: &Client) -> Result<GhRelease> {
-    let url = format!("https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=10");
+    let url = releases_url(10);
     let resp = client
         .get(&url)
         .header("Accept", "application/vnd.github+json")
@@ -436,12 +481,40 @@ fn sha256_of(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// FAM-13：启动静默检查开关；`FAMILY_AUTO_CHECK_UPDATE=0/false/off/no` 关闭。
+pub fn auto_check_enabled() -> bool {
+    !matches!(
+        std::env::var("FAMILY_AUTO_CHECK_UPDATE")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "0" | "false" | "off" | "no"
+    )
+}
+
 /// 流式写入 `<name>.part`，大小校验成功后原子改名为正式文件。
 async fn persist_stream<S, T, F>(
     stream: S,
     dest: &Path,
     expected_size: u64,
+    progress: F,
+) -> Result<u64>
+where
+    S: Stream<Item = Result<T>>,
+    T: AsRef<[u8]>,
+    F: FnMut(u64),
+{
+    persist_stream_at(stream, dest, expected_size, progress, 0).await
+}
+
+/// FAM-13：`offset > 0` 表示续传，追加写已有 `.part` 并按总长度校验。
+async fn persist_stream_at<S, T, F>(
+    stream: S,
+    dest: &Path,
+    expected_size: u64,
     mut progress: F,
+    offset: u64,
 ) -> Result<u64>
 where
     S: Stream<Item = Result<T>>,
@@ -451,14 +524,21 @@ where
     let mut part_name = dest.as_os_str().to_os_string();
     part_name.push(".part");
     let part = PathBuf::from(part_name);
-    if part.exists() {
+    if offset == 0 && part.exists() {
         fs::remove_file(&part).context("清理残留 .part 文件失败")?;
     }
 
     let result = async {
-        let mut file = File::create(&part).context("创建 .part 文件失败")?;
+        let mut file = if offset > 0 {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&part)
+                .context("打开续传 .part 文件失败")?
+        } else {
+            File::create(&part).context("创建 .part 文件失败")?
+        };
         let mut stream = Box::pin(stream);
-        let mut written = 0u64;
+        let mut written = offset;
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
             file.write_all(chunk.as_ref())
@@ -496,20 +576,33 @@ async fn download_asset(
     app: &AppHandle,
 ) -> Result<u64> {
     emit_progress(app, "download", 0, format!("开始下载 {}…", asset.name));
-    let response = client
-        .get(&asset.url)
+    let mut part_name = dest.as_os_str().to_os_string();
+    part_name.push(".part");
+    let part = PathBuf::from(part_name);
+    let existing = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+    let can_resume = existing > 0 && (asset.size == 0 || existing < asset.size);
+    let mut request = client.get(&asset.url);
+    if can_resume {
+        request = request.header(reqwest::header::RANGE, format!("bytes={existing}-"));
+    }
+    let response = request
         .send()
         .await
         .with_context(|| format!("连接下载服务器失败: {}", asset.name))?
         .error_for_status()
         .with_context(|| format!("下载请求被拒绝: {}", asset.name))?;
+    let resuming = can_resume && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+    if can_resume && !resuming {
+        let _ = fs::remove_file(&part);
+    }
+    let offset = if resuming { existing } else { 0 };
     let stream = response
         .bytes_stream()
         .map(|chunk| chunk.context("下载流中断"));
     let name = asset.name.clone();
     let expected_size = asset.size;
     let progress_app = app.clone();
-    persist_stream(stream, dest, expected_size, move |written| {
+    persist_stream_at(stream, dest, expected_size, move |written| {
         let percent = if expected_size == 0 {
             0
         } else {
@@ -529,7 +622,7 @@ async fn download_asset(
                 written as f64 / (1024.0 * 1024.0)
             ),
         );
-    })
+    }, offset)
     .await
 }
 
@@ -556,6 +649,54 @@ fn launch_installer(exe: &Path) -> Result<()> {
 #[cfg(not(windows))]
 fn launch_installer(exe: &Path) -> Result<()> {
     Err(anyhow!("完整安装包更新仅支持 Windows: {}", exe.display()))
+}
+
+/// FAM-13：安装前磁盘预检。Windows 直接问 kernel32，避免 PowerShell 启动开销。
+#[cfg(windows)]
+fn available_disk_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDiskFreeSpaceExW(
+            lpDirectoryName: *const u16,
+            lpFreeBytesAvailableToCaller: *mut u64,
+            lpTotalNumberOfBytes: *mut u64,
+            lpTotalNumberOfFreeBytes: *mut u64,
+        ) -> i32;
+    }
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    wide.push(0);
+    let mut free = 0u64;
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(windows))]
+fn available_disk_bytes(_path: &Path) -> Option<u64> {
+    None
+}
+
+fn ensure_disk_space(path: &Path, required: u64) -> Result<()> {
+    let margin = 256 * 1024 * 1024;
+    let need = required.saturating_add(margin);
+    if let Some(free) = available_disk_bytes(path) {
+        if free < need {
+            return Err(anyhow!(
+                "磁盘空间不足：更新需要约 {:.1} MiB（含预留），{} 当前可用 {:.1} MiB",
+                need as f64 / 1_048_576.0,
+                path.display(),
+                free as f64 / 1_048_576.0
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn version_dir(root: &Path, version: &str) -> PathBuf {
@@ -612,7 +753,7 @@ fn parse_sums(text: &str) -> Result<BTreeMap<String, String>> {
 fn payload_names(assets: &[UpdateAsset]) -> BTreeSet<&str> {
     assets
         .iter()
-        .filter(|asset| asset.name != SUMS_NAME)
+        .filter(|asset| asset.name != SUMS_NAME && asset.name != SUMS_SIG_NAME)
         .map(|asset| asset.name.as_str())
         .collect()
 }
@@ -633,10 +774,18 @@ fn verify_manifest_coverage(sums: &BTreeMap<String, String>, assets: &[UpdateAss
 }
 
 fn verify_asset_set(dir: &Path, assets: &[UpdateAsset]) -> Result<()> {
+    crate::family_update::verify_sums_signature(dir, SUMS_NAME)?;
+    verify_asset_set_hashes(dir, assets)
+}
+
+fn verify_asset_set_hashes(dir: &Path, assets: &[UpdateAsset]) -> Result<()> {
     let manifest = fs::read_to_string(dir.join(SUMS_NAME)).context("读取 SHA256SUMS 失败")?;
     let sums = parse_sums(&manifest)?;
     verify_manifest_coverage(&sums, assets)?;
-    for asset in assets.iter().filter(|asset| asset.name != SUMS_NAME) {
+    for asset in assets
+        .iter()
+        .filter(|asset| asset.name != SUMS_NAME && asset.name != SUMS_SIG_NAME)
+    {
         let path = dir.join(&asset.name);
         let metadata =
             fs::metadata(&path).with_context(|| format!("更新资产缺失: {}", asset.name))?;
@@ -667,6 +816,7 @@ async fn do_update_steps(app: &AppHandle, info: &UpdateInfo) -> Result<()> {
         &crate::paths::local_app_dir().join("updates"),
         &info.version,
     )?;
+    ensure_disk_space(&dir, info.total_bytes)?;
 
     let sums_asset = info
         .assets
@@ -674,11 +824,23 @@ async fn do_update_steps(app: &AppHandle, info: &UpdateInfo) -> Result<()> {
         .find(|asset| asset.name == SUMS_NAME)
         .context("缺少 SHA256SUMS 资产")?;
     download_asset(&client, sums_asset, &dir.join(SUMS_NAME), app).await?;
+    let sig_asset = info
+        .assets
+        .iter()
+        .find(|asset| asset.name == SUMS_SIG_NAME)
+        .context("缺少 SHA256SUMS.sig 资产")?;
+    download_asset(&client, sig_asset, &dir.join(SUMS_SIG_NAME), app).await?;
+    crate::family_update::verify_sums_signature(&dir, SUMS_NAME)
+        .context("发布清单验签失败")?;
     let manifest = fs::read_to_string(dir.join(SUMS_NAME)).context("读取 SHA256SUMS 失败")?;
     let sums = parse_sums(&manifest)?;
     verify_manifest_coverage(&sums, &info.assets)?;
 
-    for asset in info.assets.iter().filter(|asset| asset.name != SUMS_NAME) {
+    for asset in info
+        .assets
+        .iter()
+        .filter(|asset| asset.name != SUMS_NAME && asset.name != SUMS_SIG_NAME)
+    {
         download_asset(&client, asset, &dir.join(&asset.name), app).await?;
     }
 
@@ -696,9 +858,31 @@ async fn do_update_steps(app: &AppHandle, info: &UpdateInfo) -> Result<()> {
         }),
     );
     let setup_name = asset_name(ASSET_TEMPLATE, &info.version);
-    launch_installer(&dir.join(setup_name))?;
+    let exe = std::env::current_exe().context("无法定位当前程序")?;
+    let app_dir = exe
+        .parent()
+        .ok_or_else(|| anyhow!("无法定位安装目录"))?
+        .to_path_buf();
+    let port = app
+        .try_state::<std::sync::Arc<crate::StartupStore>>()
+        .and_then(|state| state.0.lock().ok().map(|guard| guard.port))
+        .unwrap_or(0);
+    let health = if port > 0 {
+        format!("http://127.0.0.1:{port}/api/status")
+    } else {
+        String::new()
+    };
+    let result_file = dir.join(format!("installer-result-{}.json", info.version));
+    crate::family_update::launch_update_helper(
+        &app_dir,
+        &dir.join(setup_name),
+        &exe,
+        &info.version,
+        &health,
+        &result_file,
+    )?;
     log::info!(
-        "安装器已启动: {} -> {}（由安装器负责重启）",
+        "更新助手已启动: {} -> {}（由助手负责安装、健康检查与回滚）",
         info.current,
         info.version
     );
@@ -776,6 +960,7 @@ mod tests {
                 asset_json(&format!("{DATA_PREFIX}001"), 2048),
                 asset_json(&format!("{DATA_PREFIX}002"), 4096),
                 asset_json(SUMS_NAME, 200),
+                asset_json(SUMS_SIG_NAME, 256),
                 asset_json("app-v1.5.2.zip", 9),
                 asset_json("Matting-Flash-Setup-v1.5.2.exe.sha256", 65),
             ]
@@ -789,7 +974,7 @@ mod tests {
 
     fn write_fixture_files(dir: &Path, assets: &[UpdateAsset]) {
         for asset in assets {
-            if asset.name == SUMS_NAME {
+            if asset.name == SUMS_NAME || asset.name == SUMS_SIG_NAME {
                 continue;
             }
             fs::write(
@@ -800,7 +985,7 @@ mod tests {
         }
         let mut lines = Vec::new();
         for asset in assets {
-            if asset.name != SUMS_NAME {
+            if asset.name != SUMS_NAME && asset.name != SUMS_SIG_NAME {
                 lines.push(format!(
                     "{}  {}",
                     sha256_of(&dir.join(&asset.name)).unwrap(),
@@ -829,9 +1014,10 @@ mod tests {
                 "Matting-Flash-Data.7z.001",
                 "Matting-Flash-Data.7z.002",
                 SUMS_NAME,
+                SUMS_SIG_NAME,
             ]
         );
-        assert_eq!(assets.iter().map(|asset| asset.size).sum::<u64>(), 7368);
+        assert_eq!(assets.iter().map(|asset| asset.size).sum::<u64>(), 7624);
     }
 
     #[test]
@@ -1016,14 +1202,23 @@ mod tests {
     }
 
     #[test]
+    fn verifies_real_signature_when_fixture_present() {
+        let Ok(dir) = std::env::var("MATTING_TEST_SIG_DIR") else {
+            return;
+        };
+        crate::family_update::verify_sums_signature(Path::new(&dir), SUMS_NAME)
+            .expect("真实签名应通过校验");
+    }
+
+    #[test]
     fn verify_asset_set_checks_every_file_and_exact_coverage() {
         let dir = temp_dir("verify");
         let info = update_info();
         write_fixture_files(&dir, &info.assets);
-        verify_asset_set(&dir, &info.assets).unwrap();
+        verify_asset_set_hashes(&dir, &info.assets).unwrap();
 
         fs::write(dir.join("Matting-Flash-Data.7z.002"), b"tampered").unwrap();
-        assert!(verify_asset_set(&dir, &info.assets).is_err());
+        assert!(verify_asset_set_hashes(&dir, &info.assets).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1033,7 +1228,7 @@ mod tests {
         let info = update_info();
         write_fixture_files(&dir, &info.assets);
         fs::remove_file(dir.join("Matting-Flash-Data.7z.001")).unwrap();
-        assert!(verify_asset_set(&dir, &info.assets).is_err());
+        assert!(verify_asset_set_hashes(&dir, &info.assets).is_err());
         fs::remove_dir_all(dir).unwrap();
 
         let dir = temp_dir("verify_extra");
@@ -1042,7 +1237,7 @@ mod tests {
         let mut manifest = fs::read_to_string(dir.join(SUMS_NAME)).unwrap();
         manifest.push_str(&format!("{}  notes.txt\n", "c".repeat(64)));
         fs::write(dir.join(SUMS_NAME), manifest).unwrap();
-        assert!(verify_asset_set(&dir, &info.assets).is_err());
+        assert!(verify_asset_set_hashes(&dir, &info.assets).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1061,5 +1256,56 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn family_update_base_accepts_https_and_loopback_only() {
+        assert_eq!(
+            family_normalize_base(" https://mirror.example/family/ "),
+            Some("https://mirror.example/family".to_string())
+        );
+        assert_eq!(
+            family_normalize_base("http://localhost:9002"),
+            Some("http://localhost:9002".to_string())
+        );
+        assert!(family_normalize_base("http://evil.example").is_none());
+        assert!(family_normalize_base("https://x/../y").is_none());
+    }
+
+    #[test]
+    fn resume_appends_to_existing_part_and_verifies_total_size() {
+        let dir = std::env::temp_dir().join(format!("matting-resume-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let asset = UpdateAsset {
+            name: "Matting-Flash-Data.7z.001".into(),
+            url: "https://example.test/data".into(),
+            size: 6,
+            kind: AssetKind::Data,
+        };
+        let dest = dir.join(&asset.name);
+        fs::write(dir.join(format!("{}.part", asset.name)), b"abc").unwrap();
+        let chunks: Vec<Result<Vec<u8>>> = vec![Ok(b"def".to_vec())];
+        let written = tauri::async_runtime::block_on(persist_stream_at(
+            futures::stream::iter(chunks),
+            &dest,
+            6,
+            |_| {},
+            3,
+        ))
+        .unwrap();
+        assert_eq!(written, 6);
+        assert_eq!(fs::read(&dest).unwrap(), b"abcdef".to_vec());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disk_space_precheck_rejects_impossible_request() {
+        let dir = std::env::temp_dir().join(format!("matting-space-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(ensure_disk_space(&dir, 1).is_ok());
+        let error = ensure_disk_space(&dir, u64::MAX).unwrap_err().to_string();
+        assert!(error.contains("磁盘空间不足"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

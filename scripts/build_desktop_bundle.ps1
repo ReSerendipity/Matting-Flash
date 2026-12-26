@@ -1,10 +1,10 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
   Matting-Flash 桌面版完整构建：runtime → cargo 门禁 → staging → 冒烟 → 数据分卷 → NSIS → SHA256SUMS。
 
 .DESCRIPTION
-  所有 target/staging/分卷/临时解包落 D 盘构建根（默认 D:\R5Build\Matting-Flash）：
+  所有 target/staging/分卷/临时解包落构建根（默认 <仓库根>\build，可用 -BuildRoot 覆盖）：
     cargo-target\              CARGO_TARGET_DIR
     tmp\                       TEMP/TMP
     runtime\                   CPython 3.12.10 base + .venv-real 依赖闭包（torch/transformers）
@@ -22,7 +22,7 @@
 param(
     [string]$Version = '',
     [string]$Root = '',
-    [string]$BuildRoot = 'D:\R5Build\Matting-Flash',
+    [string]$BuildRoot = '',
     [string]$BasePython = '',
     [string]$VenvDir = '',
     [string]$SevenZipStandalone = '',
@@ -85,8 +85,7 @@ function Find-Standalone7za([string]$Explicit) {
         $env:MATTING_7ZA,
         (Join-Path $Root 'scripts\installer\7za.exe'),
         'C:\Program Files\7-Zip\7za.exe',
-        'C:\Program Files (x86)\7-Zip\7za.exe',
-        'C:\Users\Doro\APP\repository\SeedVR2-Turbo\scripts\installer\7za.exe'
+        'C:\Program Files (x86)\7-Zip\7za.exe'
     )
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath $c)) { return (Resolve-Path -LiteralPath $c).Path }
@@ -116,6 +115,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $BasePython 'python.exe'))) {
 $venvSitePackages = Join-Path $VenvDir 'Lib\site-packages'
 if (-not (Test-Path -LiteralPath $venvSitePackages)) { throw "缺少 venv site-packages：$venvSitePackages" }
 
+if (-not $Version -and (Test-Path -LiteralPath (Join-Path $Root 'version.json'))) {
+    $Version = (Get-Content -LiteralPath (Join-Path $Root 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+}
 if (-not $Version) {
     $match = [regex]::Match((Get-Content -LiteralPath (Join-Path $Root 'pyproject.toml') -Raw), '(?m)^version\s*=\s*"([^"]+)"')
     if (-not $match.Success) { throw '无法从 pyproject.toml 解析版本号' }
@@ -123,8 +125,8 @@ if (-not $Version) {
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须是三段数字：$Version" }
 
+if (-not $BuildRoot) { $BuildRoot = Join-Path $Root 'build' }
 $BuildRoot = [System.IO.Path]::GetFullPath($BuildRoot)
-if ($BuildRoot -notmatch '^(D:\\)') { throw "构建根必须在 D 盘（当前 $BuildRoot）" }
 $targetDir = Join-Path $BuildRoot 'cargo-target'
 $tempDir = Join-Path $BuildRoot 'tmp'
 $runtimeDir = Join-Path $BuildRoot 'runtime'

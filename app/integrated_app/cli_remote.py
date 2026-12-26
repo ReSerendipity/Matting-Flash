@@ -25,6 +25,8 @@ from typing import Any
 import httpx
 
 from app import __version__
+from family_core.remote import RemoteUnavailable as CoreRemoteUnavailable
+from family_core.remote import normalize_base_url
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PORT_FILE = PROJECT_ROOT / ".server_port"
@@ -53,6 +55,10 @@ def _check_status(payload: Any, base_url: str) -> dict[str, Any]:
 
 def probe(base_url: str, timeout: float = 2.0) -> dict[str, Any]:
     """探测服务身份与版本；失败抛 RemoteError。"""
+    try:
+        base_url = normalize_base_url(base_url, allow_remote=True)
+    except CoreRemoteUnavailable as exc:
+        raise RemoteError(f"服务地址不可用：{exc}") from exc
     try:
         with _client(base_url, timeout=timeout) as client:
             resp = client.get("/api/status")

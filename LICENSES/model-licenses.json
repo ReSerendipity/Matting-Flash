@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "matrix_version": "2026-12-05.1",
+  "product": {
+    "id": "matting-flash",
+    "name": "Matting-Flash",
+    "license_version": "1.0.0",
+    "eula_version": "1.0.0",
+    "components": [
+      {
+        "name": "项目代码",
+        "license": "Apache-2.0",
+        "commercial": true,
+        "source": "仓库 LICENSE",
+        "status": "verified"
+      },
+      {
+        "name": "BiRefNet 权重",
+        "license": "MIT",
+        "commercial": true,
+        "source": "官方 BiRefNet 仓库",
+        "status": "verified"
+      },
+      {
+        "name": "BiRefNet 推理代码",
+        "license": "MIT",
+        "commercial": true,
+        "source": "官方 BiRefNet 仓库",
+        "status": "verified"
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "project": "Matting-Flash",
+  "weights": [
+    "weights/model.safetensors"
+  ],
+  "command": [
+    ".\\.venv\\Scripts\\python.exe",
+    "scripts/real_infer.py",
+    "--input",
+    "{input}",
+    "--outdir",
+    "{outdir}"
+  ],
+  "samples": [
+    {
+      "input": "desktop/src-tauri/icons/icon.png",
+      "output": "artifacts/nightly/matting/cutout.png"
+    }
+  ],
+  "repeats": 3,
+  "timeout_sec": 600,
+  "metrics": [
+    "psnr",
+    "ssim"
+  ],
+  "issue_repo": "ReSerendipity/Matting-Flash"
+}

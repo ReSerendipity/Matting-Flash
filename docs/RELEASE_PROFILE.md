@@ -85,7 +85,7 @@
 | `SHA256SUMS` | 覆盖 Setup 与全部分卷，LF 行尾（Git Bash `sha256sum -c` 可直接校验） |
 | `upload-list.json` | 待上传清单（文件名/字节/SHA256） |
 
-构建根：`D:/R5Build/Matting-Flash/`（`cargo-target`、`runtime`、`staging`、`dist`、`tmp` 全在 D 盘）。
+构建根：默认 `<仓库根>/build/`，可用 `-BuildRoot` 覆盖；`cargo-target`、`runtime`、`staging`、`dist`、`tmp` 均位于该目录。
 
 ## 6. 更新路线（单一完整包）
 
@@ -95,3 +95,7 @@
 - 覆盖语义：安装段没有 `RMDir /r "$INSTDIR"`，用户数据（权重/结果/日志）在 `%LOCALAPPDATA%\Matting-Flash` 且卸载默认保留；新用户是「全新安装」，老用户重复运行安装包才是「覆盖安装」。
 - 验收：L1 `tests/test_update_contract.py`；L2 NSIS `/RELAUNCH` 最小探针（`/S /RELAUNCH` 生成标记，单独 `/S` 不生成）；L3 `.github/workflows/verify-relaunch.yml`（需 Release 完整 exe，当前无远端资产，待发布后手工触发）。
 - 版本权威：`pyproject.toml` 与 `app.__version__` / `Cargo.toml` / `tauri.conf.json` 一致，由 `tests/test_desktop_version.py` 守护；CI 验收从安装后 `app/pyproject.toml` 读取版本号。
+
+## FAM-07/08/09 状态
+
+发布清单/安装包必须带 SSH Ed25519 分离签名（`family-release-2026`，命名空间 `family-release`），更新器验签失败即拒绝。安装由 `family_update.ps1` 备份并轮询健康接口，失败回滚。许可接受记录由内置 `family_licensing.py` 持久化。权威细节见仓库 README 的「发布与更新（FAM-07/08/09）」。
