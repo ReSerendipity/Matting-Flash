@@ -21,7 +21,6 @@ results/*
 Thumbs.db
 Desktop.ini
 .vscode/
-.idea/
 
 # 桌面壳构建产物（默认构建根为仓内 build/；这些路径即使出现在仓内也不入库）
 desktop/node_modules/
