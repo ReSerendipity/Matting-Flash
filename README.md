@@ -3,6 +3,7 @@
 [![CI](https://github.com/ReSerendipity/Matting-Flash/actions/workflows/ci.yml/badge.svg)](https://github.com/ReSerendipity/Matting-Flash/actions/workflows/ci.yml) · [![License](https://img.shields.io/github/license/ReSerendipity/Matting-Flash)](LICENSE)
 
 > 治理规范：[ReSerendipity/.github/governance](https://github.com/ReSerendipity/.github/tree/main/governance)
+> 公开契约：[docs/agent-contract.md](docs/agent-contract.md) · 复核记录：[docs/REVIEW-2026-11-29.md](docs/REVIEW-2026-11-29.md)
 
 本地通用图片抠图与透明背景导出工作台。源码可运行、测试完整；真实 BiRefNet 推理已在本机 RTX 5070 Ti Laptop 12GB 跑通，状态 `MODEL_TESTED`（2026-11-24 基线；2026-11-27 已补 >2K、批量 2 张、FP16 上卡顺序三组边界，见下文 S4）。**2026-11-29 复测因 GPU 被其他进程占用、在模型加载前失败，最新一轮真实质量/批量/显存回归尚未完成**——历史证据与最新复测口径分开看。
 
