@@ -1,5 +1,5 @@
 # Matting-Flash 运行依赖（Web 工作台 + 后处理 + 测试）
-numpy<2
+numpy<3
 pillow
 fastapi
 uvicorn
