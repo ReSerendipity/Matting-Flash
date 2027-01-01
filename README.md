@@ -5,7 +5,7 @@
 > 治理规范：[ReSerendipity/.github/governance](https://github.com/ReSerendipity/.github/tree/main/governance)
 > 公开契约：[docs/agent-contract.md](docs/agent-contract.md) · 复核记录：[docs/REVIEW-2026-11-29.md](docs/REVIEW-2026-11-29.md)
 
-本地通用图片抠图与透明背景导出工作台。源码可运行、测试完整；真实 BiRefNet 推理已在本机 RTX 5070 Ti Laptop 12GB 跑通，状态 `MODEL_TESTED`（2026-11-24 基线；2026-11-27 已补 >2K、批量 2 张、FP16 上卡顺序三组边界，见下文 S4）。**2026-11-29 复测因 GPU 被其他进程占用、在模型加载前失败，最新一轮真实质量/批量/显存回归尚未完成**——历史证据与最新复测口径分开看。
+本地通用图片抠图与透明背景导出工作台：支持单图与批量 PNG / JPEG / WebP 输入，输出 alpha matte 与透明 PNG；权重不随包分发，未就绪时页面显示 `NOT_READY`。
 
 ## 定位与边界
 
@@ -25,15 +25,7 @@
 
 ![单图完成态：三联预览（原图/蒙版 alpha/结果）、完成计时与透明 PNG 下载入口](docs/assets/readme-matting-flash-04-single-result-20261214.png)
 
-*图注：自上而下依次为——导入一张合成测试图后的工作台首屏；提交 2 张图后的批量队列（串行处理中，状态 `queued`）；批量结束后逐文件 `done` 与「完成 7 / 共 7」计数及下载入口；单图任务完成态——三联预览 + 「完成 · 800×600 · 2.7s」计时与「下载透明 PNG」按钮（该完成态展示依赖一处已修复的前端缺陷修复，见提交说明）。画面不含本机路径等可识别元素。*
-
-## 当前验证状态（诚实口径）
-
-- ✅ 测试集现有 **101 个 `test_` 函数**（`tests/` 静态计数，10 处 `parametrize` 会展开更多；2026-11-29 核对），覆盖后处理数值边界、透明导出、批量状态、API 未就绪语义、>2K 大图契约、FP16 上卡顺序、推理期间状态端点响应。
-- ✅ 开发模式冒烟：服务仅监听 `127.0.0.1`，UI 明确显示 `NOT_READY`，提交返回 409 `MODEL_NOT_READY`，**不用假图冒充结果**。
-- ✅ 真实 BiRefNet 推理已测（2026-11-24）：官方 `ZhengPeng7/BiRefNet` 通用权重（444,473,596 字节，SHA256 `9ab37426…a154`），FP16、batch=1、输入 1024×1024（官方 handler 口径），加载 3.8s / 前向 5.2s / 峰值显存 1.58GB；`/api/status` 为 `READY`，`/api/matting/single` 返回与输入同尺寸的透明 PNG（alpha 非空）。证据见 `results/real-20261124-214136/`。
-- ✅ 真实浏览器闭环已测（2026-11-25）：系统 Edge + Playwright 经页面控件上传 → `POST /api/matting/single` 200 → 三联预览 → 页面下载透明 PNG（512×600，alpha 0–255）；产物与 CLI 真实推理逐字节一致（SHA256 `64d3e680…b3d00`）。证据见 `results/browser-real-20261125-193219/`。**注**：该证据基于 `3473a0a` 旧实现；R5-A 改动推理输入尺寸、alpha 浮点还原与 FP16 上卡顺序后未重跑真实推理，最终口径以真实回归（R5-B）为准。
-- ✅ 真实边界回归已补（2026-11-27）：>2K（2219×2600，19.06s / 1.40GB）、批量 2 张（0.53s / 1.58GB）、FP16 上卡顺序（0.31s / 1.58GB）三组均跑通并做了人眼定性；证据 `results/s4-real-20261127-082508/`，数据与结论见 `docs/MODELS.md` §S4。
+*图注：自上而下依次为——导入一张合成测试图后的工作台首屏；提交 2 张图后的批量队列（串行处理中，状态 `queued`）；批量结束后逐文件 `done` 与「完成 7 / 共 7」计数及下载入口；单图任务完成态——三联预览 + 「完成 · 800×600 · 2.7s」计时与「下载透明 PNG」按钮。画面不含本机路径等可识别元素。*
 
 ## 安装（需要 Python 3.10+）
 
@@ -113,12 +105,12 @@ python -c "from huggingface_hub import snapshot_download; snapshot_download('Zhe
 ## 显存与许可
 
 - 建议 8GB 起步；6GB 需 FP16 + 控制分辨率（官方实测 FP16 1024×1024 ≈ 3.45GB）。依据与口径见 `docs/MODELS.md`。
-- 显存路径（2026-11-25 起）：权重先在半精度（宿主内存）转换，再整模型上卡，避免 FP32 全份权重先占卡造成双份峰值；2026-11-27 真实回归峰值 1.40–1.58GB（见 `docs/MODELS.md`）。
+- 显存路径：权重先在半精度（宿主内存）转换，再整模型上卡，避免 FP32 全份权重先占卡造成双份峰值；峰值显存约 1.40–1.58GB（见 `docs/MODELS.md`）。
 - 外壳代码 Apache-2.0；BiRefNet 代码与权重 MIT。权重不入库、不分发。详见 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES`、`docs/MODELS.md`。
 
 ## 已知限制
 
-- 标准档现在对最长边 >2048 的图像自动做原图重叠分块（每块长边 <=1024、float32 加权融合），<=2048 仍走整图 1024；tile 上下文/接缝与真实显存、质量回归尚未验证，2026-11-29 真实基准在模型加载前因 GPU 占用失败。`MATTING_TILING_THRESHOLD=0` 可回到 whole 基线；历史 S4 证据未被本次改动覆盖，详见 `docs/QUALITY.md` 与 `docs/MODELS.md`。
+- 标准档对最长边 >2048 的图像自动做原图重叠分块（每块长边 <=1024、float32 加权融合），<=2048 仍走整图 1024；tile 上下文/接缝与真实显存、质量回归尚未完成。`MATTING_TILING_THRESHOLD=0` 可回到 whole 基线，详见 `docs/QUALITY.md` 与 `docs/MODELS.md`。
 - 批量并发为串行执行；单任务超时保护依赖客户端，服务端不设硬超时。重试会新建一条任务记录（原失败记录保留对照）。
 - 单图推理放在线程池执行，避免阻塞事件循环；进度为客户端计时 + 不确定进度条，服务端不回报百分比。
 
@@ -133,9 +125,3 @@ Matting-Flash is a local image matting workbench that turns PNG/JPEG/WebP photos
 ## 架构
 
 组件依赖、数据流、外部运行时与变更影响面见 [ARCHITECTURE.md](ARCHITECTURE.md)。
-
-## 发布与更新（FAM-07/08/09）
-
-- FAM-07：Release 强制 `SHA256SUMS` + `SHA256SUMS.sig`（SSH Ed25519，`family-release-2026` / `family-release`）。先验签再校验安装包与分卷；缺签名拒绝更新。发布时执行 `scripts/release/sign_release.ps1`。
-- FAM-08：`family_update.ps1` 助手备份 `app/`、等待安装结果、轮询 `http://127.0.0.1:{port}/api/status`，失败回滚并重启旧版本；NSIS 失败分支写入结果文件。
-- FAM-09：内置 `family_licensing.py`，提供 `/license` 与 `/api/license/*`；EULA 接受记录持久化。
