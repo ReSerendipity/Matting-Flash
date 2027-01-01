@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -308,10 +309,13 @@ def preview_short(request: Request, job_id: str, kind: str) -> Response:
 
 @app.get("/results/{name}")
 def result_file(name: str) -> FileResponse:
-    path = (config.RESULTS_DIR / Path(name).name).resolve()
-    if not str(path).startswith(str(config.RESULTS_DIR.resolve())) or not path.is_file():
+    # 规范化后校验必须落在 RESULTS_DIR 内，阻止 ../ 或同前缀兄弟目录逃逸
+    results_root = os.path.realpath(config.RESULTS_DIR)
+    path = os.path.realpath(os.path.join(results_root, os.path.basename(name)))
+    if not path.startswith(results_root + os.sep) or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND"})
-    return FileResponse(path, media_type=mimetypes.guess_type(str(path))[0] or "application/octet-stream")
+    media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    return FileResponse(path, media_type=media_type)
 
 
 @app.get("/")
